@@ -41,6 +41,17 @@ pub struct NoteOptions {
     duplicate_scope: DuplicateScope,
     duplicate_scope_options: DuplicateScopeOptions,
 }
+
+impl NoteOptions {
+    /// Creates `NoteOptions` configured to allow or disallow duplicate notes.
+    pub fn with_allow_duplicate(allow_duplicate: bool) -> Self {
+        Self {
+            allow_duplicate,
+            duplicate_scope: DuplicateScope::Deck,
+            duplicate_scope_options: DuplicateScopeOptions::default(),
+        }
+    }
+}
 #[skip_serializing_none]
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -132,6 +143,37 @@ pub struct Note {
     #[builder(default)]
     #[serde(rename = "picture")]
     pictures: Option<Vec<Media>>,
+}
+
+impl Note {
+    /// Sets `allowDuplicate` on this note's AnkiConnect options so it can be added as a new note
+    /// even if the first field matches an existing note.
+    pub fn set_allow_duplicate(&mut self, allow: bool) {
+        match &mut self.options {
+            Some(opts) => opts.allow_duplicate = allow,
+            None => self.options = Some(NoteOptions::with_allow_duplicate(allow)),
+        }
+    }
+
+    pub fn deck_name(&self) -> &str {
+        &self.deck_name
+    }
+
+    pub fn model_name(&self) -> &str {
+        &self.model_name
+    }
+
+    pub fn fields(&self) -> &IndexMap<String, String> {
+        &self.fields
+    }
+
+    pub fn has_audio(&self) -> bool {
+        self.audios.as_ref().is_some_and(|a| !a.is_empty())
+    }
+
+    pub fn has_picture(&self) -> bool {
+        self.pictures.as_ref().is_some_and(|p| !p.is_empty())
+    }
 }
 
 impl NoteBuilder {
@@ -259,7 +301,7 @@ pub enum MediaPathError {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 pub struct MediaPath(PathBuf);
 impl MediaPath {
-    fn from_path(buf: PathBuf) -> Result<Self, MediaPathError> {
+    pub fn from_path(buf: PathBuf) -> Result<Self, MediaPathError> {
         if !buf.exists() {
             return Err(MediaPathError::DoesntExist(buf));
         }
@@ -298,6 +340,11 @@ pub enum MediaSource {
     _Empty,
 }
 impl MediaSource {
+    /// Creates a [`MediaSource::Path`] after verifying that the file exists on disk.
+    pub fn from_path(path: impl Into<PathBuf>) -> Result<Self, MediaPathError> {
+        Ok(Self::Path(MediaPath::from_path(path.into())?))
+    }
+
     /// Asynchronously resolves the media source into a vector of bytes of [base64]
     ///
     /// This function will either:
@@ -312,7 +359,6 @@ impl MediaSource {
 
             // Variant 2: We need to perform a network request.
             MediaSource::Url(url) => {
-                println!("Downloading from URL: {url}");
                 let client = match client {
                     Some(ac) => ac,
                     None => &BlockingClient::new(),
@@ -324,7 +370,6 @@ impl MediaSource {
 
             // Variant 3: We need to perform a file system read.
             MediaSource::Path(path) => {
-                println!("Reading from path: {path:?}");
                 // Use std::fs::read.
                 let bytes = std::fs::read(path)?;
                 Ok(bytes)
@@ -410,6 +455,8 @@ impl Media {
             }
         };
         self.data = bytes;
+        self.url = None;
+        self.path = None;
         Ok(self)
     }
 }
@@ -448,7 +495,60 @@ pub enum Params {
     AddNote(AddNotesParams),
 }
 
+#[derive(Deserialize, Debug, Clone)]
+#[serde(rename_all = "camelCase")]
+struct CanAddNoteDetail {
+    can_add: bool,
+    error: Option<String>,
+}
+
+fn note_preview(note: &Note) -> String {
+    let first_field = note
+        .fields
+        .iter()
+        .find(|(_, v)| !v.trim().is_empty())
+        .map(|(k, v)| {
+            let trimmed = v.trim();
+            let snippet: String = trimmed.chars().take(40).collect();
+            format!("{k}='{snippet}'")
+        })
+        .unwrap_or_else(|| "empty".to_string());
+    format!("{}/{} [{}]", note.deck_name, note.model_name, first_field)
+}
+
 impl NotesProxy {
+    fn enrich_duplicate_error(&self, notes: &[Note], err: AnkiError) -> AnkiError {
+        if !matches!(err, AnkiError::Duplicate) || notes.is_empty() {
+            return err;
+        }
+        if notes.len() == 1 {
+            return AnkiError::DuplicateDetail(note_preview(&notes[0]));
+        }
+        let payload = GenericRequestBuilder::default()
+            .action("canAddNotesWithErrorDetail".into())
+            .version(self.version)
+            .params(Some(json!({ "notes": notes })))
+            .build()
+            .unwrap();
+        if let Ok(Some(details)) = self.post_generic_request::<Option<Vec<CanAddNoteDetail>>>(payload) {
+            let failing: Vec<String> = notes
+                .iter()
+                .zip(details.iter())
+                .enumerate()
+                .filter(|(_, (_, d))| !d.can_add)
+                .take(5)
+                .map(|(i, (n, d))| {
+                    let msg = d.error.as_deref().unwrap_or("duplicate");
+                    format!("#{i} {} ({msg})", note_preview(n))
+                })
+                .collect();
+            if !failing.is_empty() {
+                return AnkiError::DuplicateDetail(failing.join("; "));
+            }
+        }
+        err
+    }
+
     /// Adds one or more notes to Anki.
     ///
     /// # Parameters
@@ -493,10 +593,30 @@ impl NotesProxy {
             .params(Some(params))
             .build()
             .unwrap();
-        let res = self.post_generic_request::<Option<Vec<isize>>>(payload)?;
+        let res = self
+            .post_generic_request::<Option<Vec<isize>>>(payload)
+            .map_err(|e| self.enrich_duplicate_error(notes, e))?;
         // safe because generic request will return an err
         // if it's None
         Ok(res.unwrap())
+    }
+
+    /// Adds one or more notes to Anki, returning `None` for individual entries that
+    /// could not be added (such as duplicates) rather than failing deserialization.
+    pub fn add_notes_allow_partial(&self, notes: &[Note]) -> AnkiResult<Vec<Option<isize>>> {
+        let params = json!({
+             "notes": notes,
+        });
+        let payload = GenericRequestBuilder::default()
+            .action("addNotes".into())
+            .version(self.version)
+            .params(Some(params))
+            .build()
+            .unwrap();
+        let res = self
+            .post_generic_request::<Option<Vec<Option<isize>>>>(payload)
+            .map_err(|e| self.enrich_duplicate_error(notes, e))?;
+        Ok(res.unwrap_or_default())
     }
 
     /// Finds notes in Anki based on a given query.

@@ -77,9 +77,9 @@ pub struct CardTemplate {
 /// `ModelTemplates` holds a collection of card templates for a given Anki model.
 /// The `inner` field is an `IndexMap` where keys are template names and values are `TemplateInfo`.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(transparent)]
 pub struct ModelTemplates {
     // The API returns a dictionary where the key is the card template name.
-    #[serde(flatten)]
     pub inner: IndexMap<String, TemplateInfo>,
 }
 

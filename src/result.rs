@@ -9,7 +9,7 @@ pub struct NumVecRes {
     pub error: Option<String>,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
+#[derive(Clone, Serialize, Deserialize, Debug)]
 pub struct FieldData {
     pub value: String,
     pub order: u8,

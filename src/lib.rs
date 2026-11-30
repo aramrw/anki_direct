@@ -74,6 +74,7 @@
 pub mod anki;
 #[cfg(feature = "cache")]
 pub mod cache;
+pub mod cards;
 pub mod decks;
 pub mod error;
 pub mod generic;
@@ -88,6 +89,7 @@ pub mod prelude {
     pub use crate::anki::{AnkiQuery, CardState};
     #[cfg(feature = "cache")]
     pub use crate::cache::{Cache, CacheError};
+    pub use crate::cards::CardInfo;
     pub use crate::decks::DeckConfig;
     pub use crate::error::{AnkiError, AnkiResult};
     pub use crate::model::{
@@ -99,7 +101,7 @@ pub mod prelude {
         NoteBuilder, NoteOptions,
     };
     pub use crate::result::NotesInfoData;
-    pub use crate::{AnkiClient, Backend, Number};
+    pub use crate::{AnkiClient, Backend, CardsProxy, Number};
 }
 
 use std::{ops::Deref, sync::Arc};
@@ -235,6 +237,11 @@ impl AnkiClient {
         &self.modules.notes
     }
 
+    /// Provides access to card-related AnkiConnect API calls (`findCards`, `cardsInfo`).
+    pub fn cards(&self) -> &CardsProxy {
+        &self.modules.cards
+    }
+
     /// Provides access to model-related AnkiConnect API calls.
     ///
     /// # Examples
@@ -305,6 +312,7 @@ impl MiscProxy {
 pub struct AnkiModules {
     backend: Arc<Backend>,
     notes: NotesProxy,
+    cards: CardsProxy,
     models: ModelsProxy,
     #[getset(get = "pub")]
     decks: DecksProxy,
@@ -323,10 +331,21 @@ impl AnkiModules {
         Self {
             backend: backend.clone(),
             notes: NotesProxy(backend.clone()),
+            cards: CardsProxy(backend.clone()),
             models: ModelsProxy(backend.clone()),
             decks: DecksProxy(backend.clone()),
             misc: MiscProxy(backend.clone()),
         }
+    }
+}
+
+/// `CardsProxy` provides methods for interacting with cards in Anki (`findCards`, `cardsInfo`).
+#[derive(Clone, Debug)]
+pub struct CardsProxy(Arc<Backend>);
+impl Deref for CardsProxy {
+    type Target = Arc<Backend>;
+    fn deref(&self) -> &Self::Target {
+        &self.0
     }
 }
 
