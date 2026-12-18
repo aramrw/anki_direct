@@ -85,7 +85,7 @@ fn add_vocab_note() -> AnkiResult<()> {
         .tags(vec!["anki-direct".into()])
         .audios(vec![audio])
         .pictures(vec![image])
-        .build(Some(ac.reqwest_client()))?;
+        .build_with_client(Some(ac.reqwest_client()))?;
 
     let new_ids = ac.notes().add_notes(&[note])?;
 

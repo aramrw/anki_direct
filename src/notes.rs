@@ -227,29 +227,39 @@ impl NoteBuilder {
     fn is_field_uninitialized<T: CollectionExt>(
         &self,
         field: &Option<T>,
-        field_name: &str,
+        field_name: &'static str,
     ) -> AnkiResult<()> {
         if let Some(field) = field {
             if field.is_empty() {
                 return Err(AnkiError::Builder(BuilderErrors::Note(
-                    NoteBuilderError::UninitializedField(field_name.to_string().leak()),
+                    NoteBuilderError::UninitializedField(field_name),
                 )));
             }
         }
         Ok(())
     }
 
+    /// Builds a new note with its media as bytes without making any HTTP requests.
+    ///
+    /// Use [`Self::build_with_client`] if any media item uses [`MediaSource::Url`].
+    pub fn build(&mut self) -> AnkiResult<Note> {
+        self.build_with_client(None)
+    }
+
     /// Builds a new note with its media as bytes.
     ///
     /// # Information
-    /// [MediaSource::Url] => Downloads verified [url::Url] data & converts to [base64].
+    /// [MediaSource::Url] => Downloads verified [url::Url] data & converts to [base64] using `client`.
     /// [MediaSource::Path] => Calls [std::fs::read] on the [PathBuf].
     /// [MediaSource::Data] => Returns the data directly. Expected that the bytes are [base64]
     /// encoded. Should return an error later by checking encoding.
     ///
     /// If you created all media using builder using only `data` field directly,
     /// it will not make any internal requests.
-    pub fn build(&mut self, client: Option<&reqwest::blocking::Client>) -> AnkiResult<Note> {
+    pub fn build_with_client(
+        &mut self,
+        client: Option<&reqwest::blocking::Client>,
+    ) -> AnkiResult<Note> {
         let deck_name =
             self.deck_name
                 .take()
@@ -576,7 +586,7 @@ impl NotesProxy {
     ///         .deck_name("Default".into())
     ///         .field("Front", "Hello")
     ///         .field("Back", "World")
-    ///         .build(None)?;
+    ///         .build()?;
     ///
     ///     let new_ids = client.notes().add_notes(&[note])?;
     ///     println!("Added note with ID: {:?}", new_ids);
@@ -854,7 +864,7 @@ mod note_tests {
             .tags(vec!["anki-direct".into()])
             .audios(vec![audio])
             .pictures(vec![image])
-            .build(Some(ac.reqwest_client()))?];
+            .build_with_client(Some(ac.reqwest_client()))?];
 
         let new_ids = ac.notes().add_notes(&notes)?;
         ac.notes().gui_edit(*new_ids.first().unwrap())?;

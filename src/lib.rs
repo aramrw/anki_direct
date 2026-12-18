@@ -61,7 +61,7 @@
 //!         .field("Front", "Hello")
 //!         .field("Back", "World")
 //!         .audios(vec![audio])
-//!         .build(Some(client.reqwest_client()))?;
+//!         .build_with_client(Some(client.reqwest_client()))?;
 //!
 //!     let new_ids = client.notes().add_notes(&[note])?;
 //!     println!("Added note with ID: {:?}", new_ids);
@@ -116,7 +116,6 @@ use serde_json::Value;
 #[cfg(feature = "cache")]
 use crate::cache::Cache;
 use crate::error::AnkiResult;
-pub use reqwest::Client as ReqwestClient;
 
 /// `AnkiClient` is the primary entry point for interacting with the AnkiConnect API.
 /// It manages the connection to AnkiConnect and provides access to various modules
@@ -542,22 +541,39 @@ impl Backend {
             Ok(response) => response,
             Err(_) => return Err(AnkiError::ConnectionNotFound(url.to_string())),
         };
-        let val: Value = res.json().unwrap();
+        let val: Value = res.json()?;
+        Self::parse_version_value(&val)
+    }
+
+    fn parse_version_value(val: &Value) -> Result<u8, AnkiError> {
         let Some(res) = val.as_object() else {
-            let cse = CustomSerdeError::expected(None, val, None);
+            let cse = CustomSerdeError::expected(Some("JSON object".to_string()), val.clone(), None);
             return Err(AnkiError::CustomSerde(cse));
         };
-        let version: String = res.get("apiVersion").unwrap().to_string();
-        let mut version_str = version
-            .split_once(".")
-            .expect("no delimiter `.` found")
-            .1
-            .to_string();
-        version_str.remove(1);
-        let version = version_str
-            .parse::<u8>()
-            .map_err(|_| AnkiError::ParseIntError(version_str.to_string()))?;
-        Ok(version)
+        let Some(api_version) = res.get("apiVersion") else {
+            let cse = CustomSerdeError::expected(
+                Some("object with 'apiVersion' field".to_string()),
+                val.clone(),
+                None,
+            );
+            return Err(AnkiError::CustomSerde(cse));
+        };
+
+        if let Some(num) = api_version.as_u64() {
+            return u8::try_from(num)
+                .map_err(|_| AnkiError::ParseIntError(api_version.to_string()));
+        }
+
+        let Some(raw) = api_version.as_str() else {
+            return Err(AnkiError::ParseIntError(api_version.to_string()));
+        };
+        let tail = raw
+            .rsplit_once('.')
+            .map(|(_, after)| after)
+            .unwrap_or(raw)
+            .trim();
+        tail.parse::<u8>()
+            .map_err(|_| AnkiError::ParseIntError(raw.to_string()))
     }
 }
 
@@ -596,8 +612,39 @@ impl std::fmt::Display for Number {
 #[cfg(test)]
 mod misc {
     use crate::test_utils::ANKICLIENT;
+    use crate::{AnkiError, Backend};
+    use serde_json::json;
 
     #[test]
+    fn parse_version_value_handles_string_int_and_errors() {
+        assert_eq!(
+            Backend::parse_version_value(&json!({ "apiVersion": "AnkiConnect v.6" })).unwrap(),
+            6
+        );
+        assert_eq!(
+            Backend::parse_version_value(&json!({ "apiVersion": "AnkiConnect v.10" })).unwrap(),
+            10
+        );
+        assert_eq!(
+            Backend::parse_version_value(&json!({ "apiVersion": 6 })).unwrap(),
+            6
+        );
+        assert!(matches!(
+            Backend::parse_version_value(&json!([1, 2, 3])),
+            Err(AnkiError::CustomSerde(_))
+        ));
+        assert!(matches!(
+            Backend::parse_version_value(&json!({ "other": 1 })),
+            Err(AnkiError::CustomSerde(_))
+        ));
+        assert!(matches!(
+            Backend::parse_version_value(&json!({ "apiVersion": "not-a-number" })),
+            Err(AnkiError::ParseIntError(_))
+        ));
+    }
+
+    #[test]
+    #[ignore = "requires a running AnkiConnect instance"]
     fn version() {
         let version = ANKICLIENT.misc().get_version().unwrap();
         assert_eq!(version, 6);
