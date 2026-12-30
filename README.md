@@ -1,4 +1,4 @@
-# `anki_direct`
+# [anki_direct](https://crates.io/crates/anki_direct) [![Crates.io](https://img.shields.io/crates/v/anki_direct.svg)](https://crates.io/crates/anki_direct)
 
 A fast, synchronous, strongly-typed Rust client for the [AnkiConnect](https://git.sr.ht/~foosoft/anki-connect) plugin.
 
@@ -12,10 +12,10 @@ Add `anki_direct` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-anki_direct = "0.1.1"
+anki_direct = "0.2.0"
 
 # Or enable the built-in model/deck cache:
-anki_direct = { version = "0.1.1", features = ["cache"] }
+anki_direct = { version = "0.2.0", features = ["cache"] }
 ```
 
 ---
