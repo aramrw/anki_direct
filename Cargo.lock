@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "anki_direct"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64",
  "bincode",
@@ -1778,20 +1778,20 @@ dependencies = [
 
 [[patch.unused]]
 name = "deinflector"
-version = "0.0.14"
+version = "0.0.15"
 
 [[patch.unused]]
 name = "yomichan_rs"
+version = "0.2.0"
+
+[[patch.unused]]
+name = "yomichanrs_audio"
+version = "0.1.1"
+
+[[patch.unused]]
+name = "yomichanrs_importer"
 version = "0.1.0"
 
 [[patch.unused]]
-name = "yomichanrs-audio"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "yomichanrs-importer"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "yomichanrs-models"
+name = "yomichanrs_models"
 version = "0.1.0"
