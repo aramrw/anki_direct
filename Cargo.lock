@@ -1775,23 +1775,3 @@ dependencies = [
  "quote",
  "syn",
 ]
-
-[[patch.unused]]
-name = "deinflector"
-version = "0.0.15"
-
-[[patch.unused]]
-name = "yomichan_rs"
-version = "0.2.0"
-
-[[patch.unused]]
-name = "yomichanrs_audio"
-version = "0.1.1"
-
-[[patch.unused]]
-name = "yomichanrs_importer"
-version = "0.1.0"
-
-[[patch.unused]]
-name = "yomichanrs_models"
-version = "0.1.0"
